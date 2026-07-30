@@ -107,7 +107,7 @@ def create_pdf(serial_no, date, recipient, subject, body, prepared_by):
 # --- Streamlit UI ---
 st.set_page_config(page_title="PBRPS Letter Dispatch System", layout="wide")
 st.title("✉️ PaschimBanga Rajya Pratibandhi Sammilani")
-st.subtitle("Letter Management & Auto-Serial Tracking Portal")
+st.caption("Letter Management & Auto-Serial Tracking Portal")
 
 menu = ["Generate New Letter", "Search & View Letters"]
 choice = st.sidebar.selectbox("Navigation", menu)
