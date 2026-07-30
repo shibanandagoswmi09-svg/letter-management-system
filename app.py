@@ -4,8 +4,9 @@ import datetime
 import os
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib import colors
 import pandas as pd
 
 # Folder setup for generated PDFs
@@ -13,8 +14,15 @@ PDF_FOLDER = "generated_letters"
 if not os.path.exists(PDF_FOLDER):
     os.makedirs(PDF_FOLDER)
 
-# Path to letterhead image
-LETTERHEAD_IMAGE = "letterhead.jpg"
+# Find Letterhead Image (check common names & extensions)
+def get_letterhead_image_path():
+    possible_names = ["letterhead.jpg", "letterhead.jpeg", "letterhead.png", "Letterhead.jpg", "LETTERHEAD.JPG"]
+    for name in possible_names:
+        if os.path.exists(name):
+            return name
+    return None
+
+LETTERHEAD_IMAGE = get_letterhead_image_path()
 
 # Database Setup
 conn = sqlite3.connect("letters.db", check_same_thread=False)
@@ -42,8 +50,10 @@ def generate_serial_number():
 # Background Overlay for Letterhead
 def add_letterhead_background(canvas_obj, doc):
     canvas_obj.saveState()
-    if os.path.exists(LETTERHEAD_IMAGE):
-        canvas_obj.drawImage(LETTERHEAD_IMAGE, 0, 0, width=612, height=792)
+    img_path = get_letterhead_image_path()
+    if img_path:
+        # Standard Letter size: 612 x 792 points
+        canvas_obj.drawImage(img_path, 0, 0, width=612, height=792)
     canvas_obj.restoreState()
 
 # PDF Creator
@@ -55,8 +65,8 @@ def create_pdf(serial_no, date, recipient, subject, body, prepared_by):
         pagesize=letter,
         leftMargin=50,
         rightMargin=50,
-        topMargin=150,    # Space for Header
-        bottomMargin=100   # Space for Footer
+        topMargin=150,    # Top gap for Letterhead Logo & Header
+        bottomMargin=90    # Bottom gap for Letterhead Footer
     )
     
     styles = getSampleStyleSheet()
@@ -74,29 +84,45 @@ def create_pdf(serial_no, date, recipient, subject, body, prepared_by):
         fontSize=11,
         leading=16
     )
+    right_style = ParagraphStyle(
+        'RightCustom',
+        parent=styles['Normal'],
+        fontName='Helvetica',
+        fontSize=11,
+        leading=16,
+        alignment=2 # Right align
+    )
     
     story = []
     
-    # Ref No & Date Row
-    ref_date_text = f"<b>Ref No:</b> {serial_no} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Date:</b> {date}"
-    story.append(Paragraph(ref_date_text, normal_style))
+    # 1. Ref No & Date Row using Table for clean alignment
+    ref_p = Paragraph(f"<b>Ref No:</b> {serial_no}", normal_style)
+    date_p = Paragraph(f"<b>Date:</b> {date}", right_style)
+    ref_date_table = Table([[ref_p, date_p]], colWidths=[250, 262])
+    ref_date_table.setStyle(TableStyle([
+        ('VALIGN', (0,0), (-1,-1), 'TOP'),
+        ('LEFTPADDING', (0,0), (-1,-1), 0),
+        ('RIGHTPADDING', (0,0), (-1,-1), 0),
+    ]))
+    story.append(ref_date_table)
+    story.append(Spacer(1, 20))
+    
+    # 2. Recipient
+    formatted_recipient = recipient.replace('\n', '<br/>')
+    story.append(Paragraph(f"<b>To,</b><br/>{formatted_recipient}", normal_style))
     story.append(Spacer(1, 15))
     
-    # Recipient
-    story.append(Paragraph(f"<b>To,</b><br/>{recipient.replace('\n', '<br/>')}", normal_style))
-    story.append(Spacer(1, 12))
-    
-    # Subject
+    # 3. Subject
     story.append(Paragraph(f"<b>Subject: {subject}</b>", bold_style))
-    story.append(Spacer(1, 15))
+    story.append(Spacer(1, 18))
     
-    # Body
+    # 4. Body Content
     formatted_body = body.replace("\n", "<br/>")
     story.append(Paragraph(formatted_body, normal_style))
     story.append(Spacer(1, 40))
     
-    # Signatory Footer
-    sign_text = f"<br/><br/><b>Prepared By:</b> {prepared_by}<br/><b>PaschimBanga Rajya Pratibandhi Sammilani</b>"
+    # 5. Signatory Footer
+    sign_text = f"<b>Prepared By:</b> {prepared_by}<br/><b>PaschimBanga Rajya Pratibandhi Sammilani</b>"
     story.append(Paragraph(sign_text, normal_style))
     
     doc.build(story, onFirstPage=add_letterhead_background, onLaterPages=add_letterhead_background)
@@ -116,7 +142,6 @@ if choice == "Generate New Letter":
     auto_serial = generate_serial_number()
     st.info(f"**Auto Generated Serial Number:** `{auto_serial}`")
     
-    # Form Container
     with st.form("letter_form", clear_on_submit=False):
         col1, col2 = st.columns(2)
         with col1:
@@ -130,7 +155,6 @@ if choice == "Generate New Letter":
         
         submitted = st.form_submit_button("Generate & Save Letter")
         
-    # Actions AFTER Form Submission (OUTSIDE st.form to fix download_button error)
     if submitted:
         if recipient and subject and body:
             pdf_path = create_pdf(auto_serial, today_date, recipient, subject, body, prepared_by)
@@ -143,7 +167,6 @@ if choice == "Generate New Letter":
             
             st.success(f"Letter Generated Successfully! Serial Number: **{auto_serial}**")
             
-            # Download Button placed OUTSIDE the form
             with open(pdf_path, "rb") as file:
                 st.download_button(
                     label="📄 Download Printable PDF Letter",
