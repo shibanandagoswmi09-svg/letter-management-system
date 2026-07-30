@@ -13,7 +13,7 @@ PDF_FOLDER = "generated_letters"
 if not os.path.exists(PDF_FOLDER):
     os.makedirs(PDF_FOLDER)
 
-# Path to letterhead image (Must be in the same folder)
+# Path to letterhead image
 LETTERHEAD_IMAGE = "letterhead.jpg"
 
 # Database Setup
@@ -32,22 +32,21 @@ c.execute('''
 ''')
 conn.commit()
 
-# Helper: Auto Serial Number Generator
+# Auto Serial Number Generator
 def generate_serial_number():
     year = datetime.datetime.now().strftime("%Y")
     c.execute("SELECT COUNT(*) FROM letters WHERE serial_no LIKE ?", (f"PBRPS/{year}/%",))
     count = c.fetchone()[0] + 1
     return f"PBRPS/{year}/{count:04d}"
 
-# Background Overlay function for Letterhead
+# Background Overlay for Letterhead
 def add_letterhead_background(canvas_obj, doc):
     canvas_obj.saveState()
     if os.path.exists(LETTERHEAD_IMAGE):
-        # Draw background letterhead image (Standard Letter Size 612x792)
         canvas_obj.drawImage(LETTERHEAD_IMAGE, 0, 0, width=612, height=792)
     canvas_obj.restoreState()
 
-# Helper: PDF Creator using ReportLab
+# PDF Creator
 def create_pdf(serial_no, date, recipient, subject, body, prepared_by):
     file_path = os.path.join(PDF_FOLDER, f"{serial_no.replace('/', '_')}.pdf")
     
@@ -56,8 +55,8 @@ def create_pdf(serial_no, date, recipient, subject, body, prepared_by):
         pagesize=letter,
         leftMargin=50,
         rightMargin=50,
-        topMargin=150,    # Gap for Letterhead Top Banner
-        bottomMargin=100   # Gap for Letterhead Bottom Footer
+        topMargin=150,    # Space for Header
+        bottomMargin=100   # Space for Footer
     )
     
     styles = getSampleStyleSheet()
@@ -79,28 +78,27 @@ def create_pdf(serial_no, date, recipient, subject, body, prepared_by):
     story = []
     
     # Ref No & Date Row
-    ref_date_text = f"Ref No: {serial_no}                                                            Date: {date}"
+    ref_date_text = f"<b>Ref No:</b> {serial_no} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Date:</b> {date}"
     story.append(Paragraph(ref_date_text, normal_style))
     story.append(Spacer(1, 15))
     
     # Recipient
-    story.append(Paragraph(f"To,{recipient.replace('\n', '')}", normal_style))
+    story.append(Paragraph(f"<b>To,</b><br/>{recipient.replace('\n', '<br/>')}", normal_style))
     story.append(Spacer(1, 12))
     
     # Subject
-    story.append(Paragraph(f"Subject: {subject}", bold_style))
+    story.append(Paragraph(f"<b>Subject: {subject}</b>", bold_style))
     story.append(Spacer(1, 15))
     
     # Body
-    formatted_body = body.replace("\n", "")
+    formatted_body = body.replace("\n", "<br/>")
     story.append(Paragraph(formatted_body, normal_style))
     story.append(Spacer(1, 40))
     
     # Signatory Footer
-    sign_text = f"Prepared By: {prepared_by}PaschimBanga Rajya Pratibandhi Sammilani"
+    sign_text = f"<br/><br/><b>Prepared By:</b> {prepared_by}<br/><b>PaschimBanga Rajya Pratibandhi Sammilani</b>"
     story.append(Paragraph(sign_text, normal_style))
     
-    # Build PDF with background letterhead
     doc.build(story, onFirstPage=add_letterhead_background, onLaterPages=add_letterhead_background)
     return file_path
 
@@ -118,7 +116,8 @@ if choice == "Generate New Letter":
     auto_serial = generate_serial_number()
     st.info(f"**Auto Generated Serial Number:** `{auto_serial}`")
     
-    with st.form("letter_form", clear_on_submit=True):
+    # Form Container
+    with st.form("letter_form", clear_on_submit=False):
         col1, col2 = st.columns(2)
         with col1:
             recipient = st.text_area("Recipient Details (To)", placeholder="Name / Designation\nAddress...")
@@ -131,27 +130,29 @@ if choice == "Generate New Letter":
         
         submitted = st.form_submit_button("Generate & Save Letter")
         
-        if submitted:
-            if recipient and subject and body:
-                pdf_path = create_pdf(auto_serial, today_date, recipient, subject, body, prepared_by)
-                
-                c.execute('''
-                    INSERT INTO letters (serial_no, date, recipient, subject, body, prepared_by, pdf_path)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                ''', (auto_serial, today_date, recipient, subject, body, prepared_by, pdf_path))
-                conn.commit()
-                
-                st.success(f"Letter Generated Successfully! Serial Number: **{auto_serial}**")
-                
-                with open(pdf_path, "rb") as file:
-                    st.download_button(
-                        label="📄 Download Printable PDF Letter",
-                        data=file,
-                        file_name=os.path.basename(pdf_path),
-                        mime="application/pdf"
-                    )
-            else:
-                st.error("Please fill in Recipient, Subject, and Letter Body!")
+    # Actions AFTER Form Submission (OUTSIDE st.form to fix download_button error)
+    if submitted:
+        if recipient and subject and body:
+            pdf_path = create_pdf(auto_serial, today_date, recipient, subject, body, prepared_by)
+            
+            c.execute('''
+                INSERT INTO letters (serial_no, date, recipient, subject, body, prepared_by, pdf_path)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ''', (auto_serial, today_date, recipient, subject, body, prepared_by, pdf_path))
+            conn.commit()
+            
+            st.success(f"Letter Generated Successfully! Serial Number: **{auto_serial}**")
+            
+            # Download Button placed OUTSIDE the form
+            with open(pdf_path, "rb") as file:
+                st.download_button(
+                    label="📄 Download Printable PDF Letter",
+                    data=file,
+                    file_name=os.path.basename(pdf_path),
+                    mime="application/pdf"
+                )
+        else:
+            st.error("Please fill in Recipient, Subject, and Letter Body!")
 
 elif choice == "Search & View Letters":
     st.subheader("🔍 Search Issued Letters")
